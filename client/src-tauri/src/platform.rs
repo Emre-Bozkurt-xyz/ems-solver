@@ -37,6 +37,8 @@ impl Capability {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum PasteMethod {
     SendInput,
+    /// macOS: a synthesized Cmd+V through Quartz events (needs the Accessibility permission).
+    CgEvent,
     Xdotool,
     Wtype,
     Ydotool,
@@ -94,13 +96,15 @@ fn keyring_capability() -> Capability {
             Status::Limited,
             format!("not available ({e}); secrets go to a private file in the config folder"),
         )
-        .fix(linux_keyring_fix()),
+        .fix(keyring_fix()),
     }
 }
 
-fn linux_keyring_fix() -> &'static str {
+fn keyring_fix() -> &'static str {
     if cfg!(target_os = "linux") {
         "install and unlock a Secret Service keyring (e.g. gnome-keyring or KWallet)"
+    } else if cfg!(target_os = "macos") {
+        "check that your login keychain is unlocked (Keychain Access)"
     } else {
         "check that Windows Credential Manager is working"
     }
@@ -127,7 +131,12 @@ pub fn detect() -> Environment {
     linux::detect(clipboard_capability(), keyring_capability())
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+pub fn detect() -> Environment {
+    macos::detect(clipboard_capability(), keyring_capability())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn detect() -> Environment {
     Environment {
         platform: std::env::consts::OS.into(),
@@ -267,10 +276,177 @@ mod linux {
     }
 }
 
+/// Re-checks what can change while the app runs (on macOS, the Accessibility permission).
+pub fn refresh(env: &mut Environment) {
+    #[cfg(target_os = "macos")]
+    env.set(macos::paste_capability());
+    #[cfg(not(target_os = "macos"))]
+    let _ = env;
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::c_void;
+    use std::process::Command;
+    use std::ptr::{addr_of, null};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    type CFTypeRef = *const c_void;
+
+    // Quartz constants (CGEventTypes.h, CGEventSource.h, HIToolbox Events.h).
+    const COMBINED_SESSION_STATE: i32 = 0;
+    const HID_SYSTEM_STATE: i32 = 1;
+    const SESSION_EVENT_TAP: u32 = 1;
+    const FLAG_SHIFT: u64 = 0x0002_0000;
+    const FLAG_CONTROL: u64 = 0x0004_0000;
+    const FLAG_OPTION: u64 = 0x0008_0000;
+    const FLAG_COMMAND: u64 = 0x0010_0000;
+    const KEY_V: u16 = 9; // kVK_ANSI_V
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        static kAXTrustedCheckOptionPrompt: CFTypeRef;
+        fn AXIsProcessTrusted() -> u8;
+        fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> u8;
+        fn CGEventSourceCreate(state_id: i32) -> CFTypeRef;
+        fn CGEventSourceFlagsState(state_id: i32) -> u64;
+        fn CGEventCreateKeyboardEvent(source: CFTypeRef, keycode: u16, key_down: bool) -> CFTypeRef;
+        fn CGEventSetFlags(event: CFTypeRef, flags: u64);
+        fn CGEventPost(tap: u32, event: CFTypeRef);
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFBooleanTrue: CFTypeRef;
+        // These are structs; only their addresses are used.
+        static kCFTypeDictionaryKeyCallBacks: u8;
+        static kCFTypeDictionaryValueCallBacks: u8;
+        fn CFDictionaryCreate(
+            allocator: CFTypeRef,
+            keys: *const CFTypeRef,
+            values: *const CFTypeRef,
+            count: isize,
+            key_callbacks: *const c_void,
+            value_callbacks: *const c_void,
+        ) -> CFTypeRef;
+        fn CFRelease(cf: CFTypeRef);
+    }
+
+    const ACCESSIBILITY_FIX: &str = "allow ems-solver in System Settings → Privacy & Security → Accessibility \
+        (after an update, if it's already on but pasting doesn't work, remove it with − and add it again)";
+
+    fn trusted() -> bool {
+        unsafe { AXIsProcessTrusted() != 0 }
+    }
+
+    /// Shows macOS's "ems-solver would like to control this computer" dialog, which also
+    /// adds the app to the Accessibility list. Only once per run, so it doesn't nag.
+    fn request_access() {
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        if ASKED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        unsafe {
+            let keys = [kAXTrustedCheckOptionPrompt];
+            let values = [kCFBooleanTrue];
+            let options = CFDictionaryCreate(
+                null(),
+                keys.as_ptr(),
+                values.as_ptr(),
+                1,
+                addr_of!(kCFTypeDictionaryKeyCallBacks).cast(),
+                addr_of!(kCFTypeDictionaryValueCallBacks).cast(),
+            );
+            if !options.is_null() {
+                AXIsProcessTrustedWithOptions(options);
+                CFRelease(options);
+            }
+        }
+    }
+
+    pub fn paste_capability() -> Capability {
+        if trusted() {
+            Capability::new(PASTE, Status::Available, "simulated ⌘V")
+        } else {
+            Capability::new(PASTE, Status::Limited, "needs the Accessibility permission; until then answers are copied to the clipboard")
+                .fix(ACCESSIBILITY_FIX)
+        }
+    }
+
+    fn version() -> Option<String> {
+        let out = Command::new("sw_vers").arg("-productVersion").output().ok()?;
+        let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !version.is_empty()).then_some(version)
+    }
+
+    pub fn detect(clipboard: Capability, keyring: Capability) -> Environment {
+        Environment {
+            platform: version().map_or_else(|| "macOS".into(), |v| format!("macOS {v}")),
+            hotkeys_supported: true,
+            paste: Some(PasteMethod::CgEvent),
+            capabilities: vec![
+                clipboard,
+                Capability::new(HOTKEYS, Status::Available, "registered with macOS"),
+                paste_capability(),
+                Capability::new("Tray icon", Status::Available, "menu bar"),
+                keyring,
+            ],
+        }
+    }
+
+    pub fn paste() -> Result<()> {
+        if !trusted() {
+            request_access();
+            anyhow::bail!("ems-solver needs the Accessibility permission: {ACCESSIBILITY_FIX}");
+        }
+
+        // If the user is still holding the hotkey's modifiers, give them a moment to let go.
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        let held = FLAG_SHIFT | FLAG_CONTROL | FLAG_OPTION | FLAG_COMMAND;
+        while unsafe { CGEventSourceFlagsState(HID_SYSTEM_STATE) } & held != 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+
+        unsafe {
+            let source = CGEventSourceCreate(COMBINED_SESSION_STATE);
+            let down = CGEventCreateKeyboardEvent(source, KEY_V, true);
+            let up = CGEventCreateKeyboardEvent(source, KEY_V, false);
+            let created = !down.is_null() && !up.is_null();
+            if created {
+                CGEventSetFlags(down, FLAG_COMMAND);
+                CGEventSetFlags(up, FLAG_COMMAND);
+                CGEventPost(SESSION_EVENT_TAP, down);
+                CGEventPost(SESSION_EVENT_TAP, up);
+            }
+            for object in [down, up, source] {
+                if !object.is_null() {
+                    CFRelease(object);
+                }
+            }
+            anyhow::ensure!(created, "macOS couldn't create the keystroke events");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn cg_event_paste() -> Result<()> {
+    macos::paste()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cg_event_paste() -> Result<()> {
+    anyhow::bail!("Quartz keystrokes are only available on macOS")
+}
+
 /// Sends the platform's paste shortcut to the focused window.
 pub fn paste(method: PasteMethod) -> Result<()> {
     match method {
         PasteMethod::SendInput => send_input_paste(),
+        PasteMethod::CgEvent => cg_event_paste(),
         PasteMethod::Xdotool => run(&["xdotool", "key", "--clearmodifiers", "ctrl+v"]),
         PasteMethod::Wtype => run(&["wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl"]),
         // Linux input event codes: 29 = left Ctrl, 47 = V.

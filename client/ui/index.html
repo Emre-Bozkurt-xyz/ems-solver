@@ -341,7 +341,7 @@
       const key = keyName(e.code);
       if (!key) return; // a modifier on its own, or a key we can't bind
       if (plain && !/^F\d{1,2}$/.test(key)) {
-        input.value = "Add Ctrl, Alt, Shift or Super";
+        input.value = /Mac/.test(navigator.platform) ? "Add ⌃, ⌥, ⇧ or ⌘" : "Add Ctrl, Alt, Shift or Super";
         return;
       }
       const combo = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super", key].filter(Boolean).join("+");

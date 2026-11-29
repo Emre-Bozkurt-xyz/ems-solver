@@ -118,8 +118,8 @@ impl Config {
     }
 }
 
-/// Secrets live in the OS credential store (Windows Credential Manager, Secret Service on
-/// Linux). If that isn't available, they fall back to a file only the user can read.
+/// Secrets live in the OS credential store (Windows Credential Manager, the macOS Keychain,
+/// Secret Service on Linux). If that isn't available, they fall back to a file only the user can read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Secret {
     ClientSecret,

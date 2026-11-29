@@ -305,6 +305,9 @@ pub fn open_settings(app: &AppHandle) {
         .build();
     match built {
         Ok(window) => {
+            // A menu-bar app isn't active when its tray menu is used; bring the window to the front.
+            #[cfg(target_os = "macos")]
+            let _ = window.set_focus();
             // Recording a hotkey pauses them all; make sure they come back however the window closes.
             let app = app.clone();
             window.on_window_event(move |event| {
@@ -366,6 +369,9 @@ pub fn run(initial: Option<Action>) {
             settings::install_update,
         ])
         .setup(move |app| {
+            // A menu-bar app: no Dock icon, and it never takes over the menu bar.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle().clone();
             let config = Config::load().unwrap_or_default();
             register_hotkeys(&handle, &config);

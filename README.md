@@ -13,6 +13,16 @@ Download the newest release from the [Releases page](../../releases/latest).
   publisher; choose **More info → Run anyway**. No admin rights are needed.
 - **Ubuntu / Debian:** `sudo apt install ./ems-solver_x.y.z_amd64.deb`
 - **Other Linux:** download the `.AppImage`, `chmod +x` it and run it.
+- **macOS** (Apple Silicon and Intel): open the `.dmg` and drag **ems-solver** into
+  **Applications**. The app isn't notarized by Apple, so the first launch is blocked.
+  Run this once in Terminal, then open it normally:
+
+  ```
+  xattr -dr com.apple.quarantine /Applications/ems-solver.app
+  ```
+
+  (Without Terminal: try to open it, then go to **System Settings → Privacy & Security**
+  and click **Open Anyway**.) See [macOS](#macos) for the permission it needs to paste.
 
 ems-solver updates itself: when a new version is out, it tells you, and you install it
 from the tray menu or the settings window.
@@ -67,6 +77,27 @@ the clipboard and you paste them with `Ctrl+V`. To get automatic pasting, log in
 **Ubuntu on Xorg** (gear icon on the login screen), or install `ydotool` and run its
 daemon. **Settings → This system** shows what works on your machine and how to fix the rest.
 
+### macOS
+
+ems-solver lives in the menu bar (there's no Dock icon). The default hotkeys are
+`⌃⌥⇧A` / `⌃⌥⇧S` / `⌃⌥⇧X` (Control+Option+Shift); you can record ⌘ combinations in
+Settings instead. To screenshot straight to the clipboard, use `⌃⇧⌘4` (plain `⇧⌘4`
+saves a file instead).
+
+To paste answers at the cursor, ems-solver needs the **Accessibility** permission. macOS
+asks for it the first time an answer would be pasted; turn ems-solver on in **System
+Settings → Privacy & Security → Accessibility**. Until then answers are copied, and
+you paste them with `⌘V`.
+
+Because the app isn't signed with an Apple Developer ID, macOS sees each update as a new
+app:
+
+- If pasting stops working after an update even though ems-solver is still switched on
+  under Accessibility, select it there, remove it with **−**, and add it again (or
+  just send again and allow it when asked).
+- The first time an updated version reads its saved secrets, macOS may ask to allow
+  access to the keychain; choose **Always Allow**.
+
 ### From a terminal
 
 ```
@@ -76,6 +107,9 @@ ems-solver capabilities                       # what this system supports
 ems-solver test                               # check the server and Gemini settings
 ems-solver help                               # everything else
 ```
+
+On macOS the command is inside the app bundle:
+`alias ems-solver=/Applications/ems-solver.app/Contents/MacOS/ems-solver`.
 
 ## Troubleshooting
 
@@ -130,8 +164,10 @@ node client/scripts/version.mjs set 0.2.0
 git commit -am "Release 0.2.0" && git tag v0.2.0 && git push && git push --tags
 ```
 
-The Release workflow builds the Windows installer and the Linux `.deb`/`.AppImage` into a
-**draft** release. Check it, then publish it as the latest release; that is what installed
+The Release workflow builds the Windows installer, the Linux `.deb`/`.AppImage` and a
+universal macOS `.dmg` (plus the `.app.tar.gz` the updater uses) into a **draft** release.
+The Mac app is signed ad hoc (`signingIdentity: "-"`), not with a Developer ID, so it isn't
+notarized; see the macOS install note above. Check it, then publish it as the latest release; that is what installed
 apps update to. Don't mark it as a pre-release: GitHub's "latest" link, which the updater
 reads, skips pre-releases. Updates are signed: keep a backup of the updater signing key, because without
 it you can't ship updates to existing installs.

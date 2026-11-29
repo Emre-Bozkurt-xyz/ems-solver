@@ -8,7 +8,7 @@ use tauri_plugin_global_shortcut::Shortcut;
 use crate::api::Mode;
 use crate::config::{self, Config, Hotkeys, OutputMode, Providers, Secret};
 use crate::gemini::{self, GeminiCredentials};
-use crate::platform::Capability;
+use crate::platform::{self, Capability};
 use crate::server::{self, ServerCredentials};
 use crate::{app, log, router, tray, updater};
 
@@ -65,7 +65,11 @@ pub fn get_settings(app: AppHandle) -> SettingsView {
     let core = app::core(&app);
     let config = Config::load().unwrap_or_default();
     let providers = Providers::resolve(&config);
-    let env = core.env.lock().unwrap().clone();
+    let env = {
+        let mut env = core.env.lock().unwrap();
+        platform::refresh(&mut env);
+        env.clone()
+    };
     SettingsView {
         version: env!("CARGO_PKG_VERSION"),
         platform: env.platform,
