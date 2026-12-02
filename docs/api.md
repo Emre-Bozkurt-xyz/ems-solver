@@ -45,6 +45,12 @@ The timestamp must be within 60 s of the server clock, and a nonce can be used o
 ```
 
 - `mode`: `solution` (default), `answer` (only the final answer, no working), `hint`, or `checkwork`.
+  In `answer` mode no `delta` events are sent; the `done` event carries the trimmed answer.
+- `context` (optional, at most 4000 characters): background that applies to all of the
+  user's questions, such as their course, textbook or conventions. It is added to the
+  system prompt.
+- `think` (optional): `normal` (default) or `hard`. `hard` uses the server's stronger model
+  and effort (`ANTHROPIC_HARD_MODEL`, `ANTHROPIC_HARD_EFFORT`), which is slower and costs more.
 - `parts`: 1-20 items, sent to the model in order. When there are several questions,
   the model answers the last one and uses the rest as context.
 - Images: `image/png`, `image/jpeg`, `image/gif`, `image/webp`; at most 10, 5 MB each after

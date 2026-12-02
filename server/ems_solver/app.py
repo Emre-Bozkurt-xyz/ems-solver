@@ -115,8 +115,9 @@ def create_app(settings: Settings, solver: Solver | None = None) -> FastAPI:
         images = sum(isinstance(p, ImagePart) for p in req.parts)
         tokens = f" in={done.usage.input_tokens} out={done.usage.output_tokens}" if done else ""
         log.info(
-            "solve client=%s mode=%s parts=%d images=%d outcome=%s %.1fs%s",
-            client_id, req.mode, len(req.parts), images, outcome, time.monotonic() - started, tokens,
+            "solve client=%s mode=%s think=%s context=%d parts=%d images=%d outcome=%s %.1fs%s",
+            client_id, req.mode, req.think, len(req.context), len(req.parts), images, outcome,
+            time.monotonic() - started, tokens,
         )
 
     @app.get("/healthz")
@@ -136,7 +137,7 @@ def create_app(settings: Settings, solver: Solver | None = None) -> FastAPI:
         started = time.monotonic()
         try:
             done = None
-            async for event in solver.stream(req.mode, blocks):
+            async for event in solver.stream(req.mode, blocks, context=req.context, think=req.think):
                 if isinstance(event, Completed):
                     done = event
         except ApiError as exc:
@@ -154,7 +155,7 @@ def create_app(settings: Settings, solver: Solver | None = None) -> FastAPI:
         async def events() -> AsyncIterator[str]:
             started = time.monotonic()
             try:
-                async for item in _with_keepalive(solver.stream(req.mode, blocks), settings.sse_keepalive_seconds):
+                async for item in _with_keepalive(solver.stream(req.mode, blocks, context=req.context, think=req.think), settings.sse_keepalive_seconds):
                     if item is _KEEPALIVE:
                         yield ": keepalive\n\n"
                     elif isinstance(item, TextDelta):

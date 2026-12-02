@@ -4,6 +4,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ImageMediaType = Literal["image/png", "image/jpeg", "image/gif", "image/webp"]
 Mode = Literal["solution", "answer", "hint", "checkwork"]
+Think = Literal["normal", "hard"]
+
+MAX_CONTEXT_CHARS = 4000
 
 
 class TextPart(BaseModel):
@@ -26,3 +29,7 @@ class SolveRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Mode = "solution"
     parts: list[Part] = Field(min_length=1)
+    # Background the user set once for all their questions (course, textbook, conventions).
+    context: str = Field(default="", max_length=MAX_CONTEXT_CHARS)
+    # "hard" uses the server's stronger model and effort settings.
+    think: Think = "normal"

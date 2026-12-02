@@ -38,7 +38,9 @@ SolveEvent = Union[TextDelta, Completed]
 
 
 class Solver(Protocol):
-    def stream(self, mode: str, problem_blocks: list[dict]) -> AsyncIterator[SolveEvent]:
+    def stream(
+        self, mode: str, problem_blocks: list[dict], *, context: str = "", think: str = "normal"
+    ) -> AsyncIterator[SolveEvent]:
         """Yield TextDelta events, then exactly one Completed. Raise ApiError on failure."""
         ...
 
@@ -63,15 +65,18 @@ class ClaudeSolver:
             timeout=settings.anthropic_timeout_seconds,
         )
 
-    async def stream(self, mode: str, problem_blocks: list[dict]) -> AsyncIterator[SolveEvent]:
+    async def stream(
+        self, mode: str, problem_blocks: list[dict], *, context: str = "", think: str = "normal"
+    ) -> AsyncIterator[SolveEvent]:
         s = self._settings
+        hard = think == "hard"
         try:
             async with self._client.beta.messages.stream(
-                model=s.anthropic_model,
+                model=s.anthropic_hard_model if hard else s.anthropic_model,
                 max_tokens=s.max_output_tokens,
-                system=system_prompt(mode),
+                system=system_prompt(mode, context),
                 messages=[{"role": "user", "content": user_content(mode, problem_blocks)}],
-                output_config={"effort": s.anthropic_effort},
+                output_config={"effort": s.anthropic_hard_effort if hard else s.anthropic_effort},
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
             ) as stream:

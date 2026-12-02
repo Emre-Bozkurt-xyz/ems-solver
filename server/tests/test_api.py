@@ -161,3 +161,19 @@ def test_stream_sends_keepalives_while_waiting():
     raw = post_signed(client, "/v1/solve/stream", text_request()).text
     assert raw.count(": keepalive") >= 2
     assert parse_sse(raw)[-1][0] == "done"
+
+
+def test_context_and_think_reach_the_solver(client, solver):
+    payload = {**text_request(), "context": "Finance course", "think": "hard"}
+    assert post_signed(client, "/v1/solve/stream", payload).status_code == 200
+    assert solver.options[0] == {"context": "Finance course", "think": "hard"}
+
+
+def test_context_and_think_default_when_left_out(client, solver):
+    assert post_signed(client, "/v1/solve", text_request()).status_code == 200
+    assert solver.options[0] == {"context": "", "think": "normal"}
+
+
+@pytest.mark.parametrize("extra", [{"context": "x" * 4001}, {"think": "harder"}])
+def test_bad_context_or_think_is_rejected(client, extra):
+    assert post_signed(client, "/v1/solve", {**text_request(), **extra}).status_code == 400

@@ -8,7 +8,7 @@ SYSTEM_PROMPT = (Path(__file__).with_name("system_prompt.md")).read_text(encodin
 # Keep each on one line: the client's tests check that its copies match these exactly.
 MODE_INSTRUCTIONS = {
     "solution": "",
-    "answer": "Answer-only mode: reply with only the final answer, wrapped in <answer></answer> tags, for example <answer>42</answer>. Only the text inside the tags is shown to the user. Inside the tags: no working, explanation, caveats, notes about how you interpreted the question, alternative answers or Markdown formatting. If the question is ambiguous, go with the most likely interpretation. For a calculation, give just the resulting value (with its unit or currency if it has one); for multiple choice, just the chosen option; for code, just the code.",
+    "answer": "Answer-only mode: reply with only the final answer, wrapped in <answer></answer> tags, for example <answer>42</answer>. Only the text inside the tags is shown to the user. Inside the tags: no working, explanation, caveats, notes about how you interpreted the question, alternative answers, extra figures in parentheses or Markdown formatting. If the question is ambiguous, go with the most likely interpretation and give only that answer. For a calculation, give just the resulting value (with its unit or currency if it has one); for multiple choice, just the chosen option; for code, just the code. If the question has several parts, put each part's answer on its own line, labelled like (a) 42.",
     "hint": "Give only a hint or the next step unless a full solution is absolutely necessary.",
     "checkwork": "Treat the input as an attempted solution. Check it, point out mistakes briefly, and give the corrected result.",
 }
@@ -18,10 +18,18 @@ MODE_REMINDERS = {
     "answer": "Reply with the final answer only, inside <answer></answer> tags.",
 }
 
+# Introduces the user's own background notes; the client's copy must match.
+CONTEXT_INTRO = "The user gave this background for all of their questions (for example their course, textbook or conventions). Use it to interpret the problem:"
 
-def system_prompt(mode: str) -> str:
-    instruction = MODE_INSTRUCTIONS[mode]
-    return f"{SYSTEM_PROMPT}\n\n{instruction}" if instruction else SYSTEM_PROMPT
+
+def system_prompt(mode: str, context: str = "") -> str:
+    """Base prompt, then the user's background, then the mode rule (last, so it wins)."""
+    sections = [SYSTEM_PROMPT]
+    if context := context.strip():
+        sections.append(f"{CONTEXT_INTRO}\n<user_context>\n{context}\n</user_context>")
+    if instruction := MODE_INSTRUCTIONS[mode]:
+        sections.append(instruction)
+    return "\n\n".join(sections)
 
 
 def user_content(mode: str, problem_blocks: list[dict]) -> list[dict]:

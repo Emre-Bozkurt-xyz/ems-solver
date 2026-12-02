@@ -21,6 +21,9 @@ class Settings:
     anthropic_api_key: str
     anthropic_model: str = "claude-sonnet-5-5"
     anthropic_effort: str = "medium"
+    # Used when a request asks to think harder.
+    anthropic_hard_model: str = "claude-opus-5-5"
+    anthropic_hard_effort: str = "high"
     anthropic_timeout_seconds: float = 300.0
     max_output_tokens: int = 32000
 
@@ -43,8 +46,9 @@ class Settings:
     def __post_init__(self) -> None:
         if not self.anthropic_api_key:
             raise ValueError("ANTHROPIC_API_KEY is not set")
-        if self.anthropic_effort not in EFFORT_LEVELS:
-            raise ValueError(f"ANTHROPIC_EFFORT must be one of {', '.join(EFFORT_LEVELS)}")
+        for name, value in (("ANTHROPIC_EFFORT", self.anthropic_effort), ("ANTHROPIC_HARD_EFFORT", self.anthropic_hard_effort)):
+            if value not in EFFORT_LEVELS:
+                raise ValueError(f"{name} must be one of {', '.join(EFFORT_LEVELS)}")
         # A request is valid for 2 * skew seconds, so nonces must be remembered
         # at least that long or a captured request could be replayed.
         if self.auth_nonce_ttl_seconds < 2 * self.auth_max_skew_seconds:
@@ -60,6 +64,8 @@ class Settings:
             anthropic_api_key=get("ANTHROPIC_API_KEY", ""),
             anthropic_model=get("ANTHROPIC_MODEL", defaults["anthropic_model"].default),
             anthropic_effort=get("ANTHROPIC_EFFORT", defaults["anthropic_effort"].default),
+            anthropic_hard_model=get("ANTHROPIC_HARD_MODEL", defaults["anthropic_hard_model"].default),
+            anthropic_hard_effort=get("ANTHROPIC_HARD_EFFORT", defaults["anthropic_hard_effort"].default),
             anthropic_timeout_seconds=float(get("ANTHROPIC_TIMEOUT_SECONDS", "300")),
             max_output_tokens=int(get("MAX_OUTPUT_TOKENS", "32000")),
             client_secrets=parse_client_secrets(env.get("CLIENT_SECRETS", "")),

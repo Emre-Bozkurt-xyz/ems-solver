@@ -27,11 +27,13 @@ class FakeSolver:
         self.error = error
         self.delay = delay
         self.calls: list[tuple[str, list[dict]]] = []
+        self.options: list[dict] = []
 
-    async def stream(self, mode, problem_blocks):
+    async def stream(self, mode, problem_blocks, *, context="", think="normal"):
         import asyncio
 
         self.calls.append((mode, problem_blocks))
+        self.options.append({"context": context, "think": think})
         if self.delay:
             await asyncio.sleep(self.delay)
         for text in self.deltas:

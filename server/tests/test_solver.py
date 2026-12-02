@@ -9,7 +9,7 @@ import pytest
 
 from conftest import make_settings
 from ems_solver.errors import ApiError
-from ems_solver.prompts import SYSTEM_PROMPT, final_text
+from ems_solver.prompts import CONTEXT_INTRO, MODE_INSTRUCTIONS, SYSTEM_PROMPT, final_text, system_prompt
 from ems_solver.solver import FALLBACK_BETA, ClaudeSolver, Completed, TextDelta
 
 
@@ -59,11 +59,41 @@ def message(texts, stop_reason="end_turn", stop_details=None):
     )
 
 
-def collect(solver, mode="solution", blocks=None):
+def collect(solver, mode="solution", blocks=None, **options):
     async def run():
-        return [e async for e in solver.stream(mode, blocks or [{"type": "text", "text": "2+2?"}])]
+        return [e async for e in solver.stream(mode, blocks or [{"type": "text", "text": "2+2?"}], **options)]
 
     return asyncio.run(run())
+
+
+def test_think_hard_uses_the_hard_model_and_effort():
+    fake = FakeClient(texts=["4"], message=message(["4"]))
+    settings = make_settings(anthropic_hard_model="claude-opus-5-5", anthropic_hard_effort="xhigh")
+    collect(ClaudeSolver(settings, fake), think="hard")
+    assert fake.kwargs["model"] == "claude-opus-5-5"
+    assert fake.kwargs["output_config"] == {"effort": "xhigh"}
+
+    collect(ClaudeSolver(settings, fake))
+    assert fake.kwargs["model"] == "claude-sonnet-5-5"
+    assert fake.kwargs["output_config"] == {"effort": "medium"}
+
+
+def test_context_goes_between_the_base_prompt_and_the_mode_rule():
+    fake = FakeClient(texts=["4"], message=message(["4"]))
+    collect(ClaudeSolver(make_settings(), fake), mode="hint", context="  Finance course; payoff excludes premiums.  ")
+    system = fake.kwargs["system"]
+    assert system.startswith(SYSTEM_PROMPT + "\n\n" + CONTEXT_INTRO)
+    assert "<user_context>\nFinance course; payoff excludes premiums.\n</user_context>" in system
+    assert system.endswith("</user_context>\n\n" + MODE_INSTRUCTIONS["hint"])
+
+
+def test_blank_context_is_left_out():
+    assert system_prompt("solution", "   \n ") == SYSTEM_PROMPT
+
+
+def test_hard_effort_is_validated():
+    with pytest.raises(ValueError, match="ANTHROPIC_HARD_EFFORT"):
+        make_settings(anthropic_hard_effort="extreme")
 
 
 def test_request_shape_and_events():
