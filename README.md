@@ -43,12 +43,17 @@ Use the **Test** buttons, then **Save**. Secrets go into your system's credentia
 
 | Action | Default hotkey | What it does |
 |---|---|---|
+| Snip | `Ctrl+Alt+Shift+D` | Drag a box around a question on screen; it's sent when you let go |
 | Add | `Ctrl+Alt+Shift+A` | Adds the clipboard (text or a screenshot) to the buffer |
 | Send | `Ctrl+Alt+Shift+S` | Sends the buffer, or just the clipboard if the buffer is empty |
 | Clear | `Ctrl+Alt+Shift+X` | Empties the buffer |
 
 Typical uses:
 
+- **A question on screen:** press **Snip**, drag a box around it, let go. Nothing is
+  dimmed; you only see a thin outline. Hold **Shift** while letting go to add the region
+  to the buffer instead of sending it. **Esc** or a right-click cancels. (Windows and
+  macOS; on Linux, use your desktop's screenshot tool and **Send**.)
 - **One question:** copy it (or screenshot it with `Win+Shift+S`), press **Send**.
 - **Several pieces:** copy/screenshot each piece and press **Add** after each one, then
   **Send**. When there are several questions, the last one is answered and the rest are
@@ -57,8 +62,14 @@ Typical uses:
 The tray icon shows what's happening: blue dot = something in the buffer, amber = waiting
 for the answer, red = the last request failed (hover for details), grey = not set up.
 
-The tray menu also switches the **mode** (full solution, answer only with no working, a hint, or check my work) and
-where answers go: **pasted at the cursor**, or **copied** for you to paste yourself.
+The tray menu also switches the **mode** (full solution, answer only with no working, a
+hint, or check my work), **Think harder** (slower answers from a stronger model, for
+difficult problems), and where answers go: **pasted at the cursor**, or **copied** for you
+to paste yourself.
+
+**Background for every question** (Settings → Answers) is sent along with each question.
+Use it for things that change how questions should be read, for example: *Finance course
+using McDonald's Derivatives Markets; "payoff" excludes premiums and interest.*
 
 ### Ubuntu (and other Wayland desktops)
 
@@ -84,6 +95,10 @@ ems-solver lives in the menu bar (there's no Dock icon). The default hotkeys are
 Settings instead. To screenshot straight to the clipboard, use `⌃⇧⌘4` (plain `⇧⌘4`
 saves a file instead).
 
+The built-in snipper (`⌃⌥⇧D`) needs the **Screen Recording** permission: macOS asks the
+first time you snip. Turn ems-solver on in **System Settings → Privacy & Security →
+Screen Recording**, then restart it.
+
 To paste answers at the cursor, ems-solver needs the **Accessibility** permission. macOS
 asks for it the first time an answer would be pasted; turn ems-solver on in **System
 Settings → Privacy & Security → Accessibility**. Until then answers are copied, and
@@ -103,6 +118,8 @@ app:
 ```
 ems-solver ask "What is 17 * 23?"            # prints the answer
 ems-solver ask --image shot.png "Solve this"  # with a screenshot
+ems-solver think hard                         # stronger model from now on (think normal to undo)
+ems-solver set context "Finance course"       # background sent with every question
 ems-solver capabilities                       # what this system supports
 ems-solver test                               # check the server and Gemini settings
 ems-solver help                               # everything else
@@ -156,6 +173,10 @@ Repository variable: `DEPLOY_HOST`.
 Adding a client: append `id:secret` to `CLIENT_SECRETS` in the host's `.env`
 (generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`) and
 restart the service.
+
+Models: `ANTHROPIC_MODEL` / `ANTHROPIC_EFFORT` (default `claude-sonnet-5-5`, `medium`) answer
+normal requests; **Think harder** requests use `ANTHROPIC_HARD_MODEL` / `ANTHROPIC_HARD_EFFORT`
+(default `claude-opus-5-5`, `high`), which costs about twice as much per token.
 
 ### Releasing the app
 

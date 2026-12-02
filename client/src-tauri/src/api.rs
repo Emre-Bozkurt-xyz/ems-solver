@@ -38,6 +38,16 @@ impl Mode {
     }
 }
 
+/// How to ask: the mode plus the user's standing preferences.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SolveOptions {
+    pub mode: Mode,
+    /// Background for every question (course, textbook, conventions); may be empty.
+    pub context: String,
+    /// Use the stronger model / more thinking.
+    pub think_harder: bool,
+}
+
 /// One item of the input buffer, serialized exactly as the server API expects.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]

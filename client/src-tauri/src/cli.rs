@@ -17,6 +17,8 @@ pub enum Action {
     Add,
     Send,
     Clear,
+    /// Select a screen region and send it (or add it to the buffer).
+    Snip,
     Settings,
     Quit,
 }
@@ -30,6 +32,7 @@ pub enum Command {
     Unset { key: String },
     Mode(Mode),
     Output(OutputMode),
+    Think(bool),
     Status,
     Capabilities,
     Test,
@@ -46,6 +49,7 @@ Actions (sent to the running app, which is started if needed):
   add                  Add the clipboard (text or image) to the buffer
   send                 Send the buffer, or just the clipboard if the buffer is empty
   clear                Empty the buffer
+  snip                 Select a screen region and send it (Windows and macOS)
   settings             Open the settings window
   quit                 Quit the tray app
 
@@ -59,9 +63,11 @@ Configuration:
   set client-secret [value]    Reads from stdin when no value is given
   set gemini-key [value]       Reads from stdin when no value is given
   set gemini-model <model>
+  set context <text>           Background sent with every question, e.g. your course
   unset <key>                  Remove one of the values above
   mode <solution|answer|hint|checkwork>
   output <auto|paste|clipboard>
+  think <normal|hard>          hard: stronger model, slower
   status                       Show the current configuration
   test                         Check the server credentials and Gemini key
   capabilities                 Show what this system supports
@@ -74,6 +80,7 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["add"] => Command::Action(Action::Add),
         ["send"] => Command::Action(Action::Send),
         ["clear"] => Command::Action(Action::Clear),
+        ["snip"] => Command::Action(Action::Snip),
         ["settings"] => Command::Action(Action::Settings),
         ["quit"] => Command::Action(Action::Quit),
         ["set", key] => Command::Set { key: key.to_string(), value: None },
@@ -83,6 +90,8 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["output", output] => {
             Command::Output(OutputMode::parse(output).with_context(|| format!("unknown output mode {output:?}"))?)
         }
+        ["think", "normal"] => Command::Think(false),
+        ["think", "hard"] => Command::Think(true),
         ["status"] => Command::Status,
         ["capabilities"] => Command::Capabilities,
         ["test"] => Command::Test,
@@ -124,7 +133,7 @@ fn ask(texts: Vec<String>, images: Vec<String>) -> Result<String> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let answer = runtime.block_on(async {
         let http = router::http_client()?;
-        anyhow::Ok(router::solve(&http, &providers, config.mode, &parts).await)
+        anyhow::Ok(router::solve(&http, &providers, &config.solve_options(), &parts).await)
     })??;
     if let Some(notice) = &answer.notice {
         eprintln!("note: {notice}");
@@ -181,6 +190,13 @@ fn set(key: &str, value: Option<String>) -> Result<String> {
         }
         "client-id" => config.client_id = need(value)?,
         "gemini-model" => config.gemini_model = need(value)?,
+        "context" => {
+            let text = need(value)?;
+            if text.chars().count() > config::MAX_CONTEXT_CHARS {
+                bail!("the context can be at most {} characters", config::MAX_CONTEXT_CHARS);
+            }
+            config.context = text;
+        }
         "client-secret" | "gemini-key" => {
             let secret = if key == "client-secret" { Secret::ClientSecret } else { Secret::GeminiApiKey };
             let value = match value {
@@ -205,6 +221,7 @@ fn unset(key: &str) -> Result<String> {
         "server-url" => config.server_url.clear(),
         "client-id" => config.client_id.clear(),
         "gemini-model" => config.gemini_model = Config::default().gemini_model,
+        "context" => config.context.clear(),
         "client-secret" => config::delete_secret(Secret::ClientSecret)?,
         "gemini-key" => config::delete_secret(Secret::GeminiApiKey)?,
         _ => bail!("unknown setting {key:?}"),
@@ -226,8 +243,10 @@ fn status() -> Result<String> {
          Gemini key:     {}\n\
          Gemini model:   {}\n\
          Mode:           {}\n\
+         Think harder:   {}\n\
+         Context:        {}\n\
          Output:         {}\n\
-         Hotkeys:        add {} · send {} · clear {}\n\
+         Hotkeys:        add {} · send {} · clear {} · snip {}\n\
          Config folder:  {}",
         providers.describe(),
         shown(&config.server_url),
@@ -236,10 +255,13 @@ fn status() -> Result<String> {
         secret(Secret::GeminiApiKey),
         config.gemini_model,
         config.mode.as_str(),
+        if config.think_harder { "yes" } else { "no" },
+        if config.context.trim().is_empty() { "(not set)".to_string() } else { format!("{} characters", config.context.chars().count()) },
         config.output.as_str(),
         config.hotkeys.add,
         config.hotkeys.send,
         config.hotkeys.clear,
+        config.hotkeys.snip,
         config::config_dir().display(),
     ))
 }
@@ -261,9 +283,16 @@ pub fn run_local(command: Command) -> Result<String> {
             config.save()?;
             Ok(format!("Output set to {}.", output.as_str()))
         }
+        Command::Think(hard) => {
+            let mut config = Config::load()?;
+            config.think_harder = hard;
+            config.save()?;
+            Ok(if hard { "Think harder is on: slower answers from a stronger model." } else { "Think harder is off." }.into())
+        }
         Command::Status => status(),
         Command::Capabilities => {
-            let env = platform::detect();
+            let mut env = platform::detect();
+            env.set(crate::snip::capability());
             let config = Config::load().unwrap_or_default();
             let mut report = env.report();
             if env.hotkeys_supported {
@@ -295,6 +324,9 @@ mod tests {
     fn parses_commands() {
         assert_eq!(p(&[]).unwrap(), Command::Run);
         assert_eq!(p(&["send"]).unwrap(), Command::Action(Action::Send));
+        assert_eq!(p(&["snip"]).unwrap(), Command::Action(Action::Snip));
+        assert_eq!(p(&["think", "hard"]).unwrap(), Command::Think(true));
+        assert!(p(&["think", "max"]).is_err());
         assert_eq!(p(&["mode", "hint"]).unwrap(), Command::Mode(Mode::Hint));
         assert_eq!(p(&["output", "clipboard"]).unwrap(), Command::Output(OutputMode::Clipboard));
         assert_eq!(p(&["set", "client-secret"]).unwrap(), Command::Set { key: "client-secret".into(), value: None });

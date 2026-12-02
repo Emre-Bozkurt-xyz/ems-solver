@@ -10,7 +10,7 @@ fn instruction(mode: Mode) -> &'static str {
     match mode {
         Mode::Solution => "",
         Mode::Answer => {
-            "Answer-only mode: reply with only the final answer, wrapped in <answer></answer> tags, for example <answer>42</answer>. Only the text inside the tags is shown to the user. Inside the tags: no working, explanation, caveats, notes about how you interpreted the question, alternative answers or Markdown formatting. If the question is ambiguous, go with the most likely interpretation. For a calculation, give just the resulting value (with its unit or currency if it has one); for multiple choice, just the chosen option; for code, just the code."
+            "Answer-only mode: reply with only the final answer, wrapped in <answer></answer> tags, for example <answer>42</answer>. Only the text inside the tags is shown to the user. Inside the tags: no working, explanation, caveats, notes about how you interpreted the question, alternative answers, extra figures in parentheses or Markdown formatting. If the question is ambiguous, go with the most likely interpretation and give only that answer. For a calculation, give just the resulting value (with its unit or currency if it has one); for multiple choice, just the chosen option; for code, just the code. If the question has several parts, put each part's answer on its own line, labelled like (a) 42, and keep each line to just that part's final answer: no formulas, steps or reasons."
         }
         Mode::Hint => "Give only a hint or the next step unless a full solution is absolutely necessary.",
         Mode::Checkwork => {
@@ -23,7 +23,7 @@ fn instruction(mode: Mode) -> &'static str {
 pub fn reminder(mode: Mode) -> Option<&'static str> {
     // Keep in sync with MODE_REMINDERS in server/ems_solver/prompts.py.
     match mode {
-        Mode::Answer => Some("Reply with the final answer only, inside <answer></answer> tags."),
+        Mode::Answer => Some("Reply with the final answer only, inside <answer></answer> tags: just the value, option or code, one line per part."),
         _ => None,
     }
 }
@@ -43,12 +43,20 @@ pub fn final_text(mode: Mode, text: &str) -> String {
     }
 }
 
-pub fn system_prompt(mode: Mode) -> String {
-    let base = BASE_PROMPT.trim();
-    match instruction(mode) {
-        "" => base.to_string(),
-        instruction => format!("{base}\n\n{instruction}"),
+/// Introduces the user's background notes. Keep in sync with CONTEXT_INTRO in prompts.py.
+const CONTEXT_INTRO: &str = "The user gave this background for all of their questions (for example their course, textbook or conventions). Use it to interpret the problem:";
+
+/// Base prompt, then the user's background, then the mode rule (last, so it wins).
+pub fn system_prompt(mode: Mode, context: &str) -> String {
+    let mut sections = vec![BASE_PROMPT.trim().to_string()];
+    let context = context.trim();
+    if !context.is_empty() {
+        sections.push(format!("{CONTEXT_INTRO}\n<user_context>\n{context}\n</user_context>"));
     }
+    if !instruction(mode).is_empty() {
+        sections.push(instruction(mode).to_string());
+    }
+    sections.join("\n\n")
 }
 
 /// The text block that precedes the problem parts.
@@ -67,15 +75,25 @@ mod tests {
                 assert!(server.contains(reminder), "{mode:?} reminder drifted from prompts.py");
             }
         }
+        assert!(server.contains(CONTEXT_INTRO), "context intro drifted from prompts.py");
     }
 
     #[test]
     fn system_prompt_per_mode() {
-        assert_eq!(system_prompt(Mode::Solution), BASE_PROMPT.trim());
-        assert!(system_prompt(Mode::Answer).ends_with("for code, just the code."));
-        assert!(system_prompt(Mode::Answer).contains("<answer>42</answer>"));
-        assert!(system_prompt(Mode::Hint).starts_with("You are a concise but strong problem solver."));
+        assert_eq!(system_prompt(Mode::Solution, ""), BASE_PROMPT.trim());
+        assert!(system_prompt(Mode::Answer, "").ends_with("no formulas, steps or reasons."));
+        assert!(system_prompt(Mode::Answer, "").contains("<answer>42</answer>"));
+        assert!(system_prompt(Mode::Hint, "").starts_with("You are a concise but strong problem solver."));
         assert_eq!(reminder(Mode::Hint), None);
+    }
+
+    #[test]
+    fn context_sits_between_base_prompt_and_mode_rule() {
+        let prompt = system_prompt(Mode::Hint, "  Finance course  ");
+        let expected_tail = format!("{CONTEXT_INTRO}\n<user_context>\nFinance course\n</user_context>\n\n{}", instruction(Mode::Hint));
+        assert!(prompt.starts_with(BASE_PROMPT.trim()));
+        assert!(prompt.ends_with(&expected_tail));
+        assert_eq!(system_prompt(Mode::Solution, " \n "), BASE_PROMPT.trim());
     }
 
     #[test]

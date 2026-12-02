@@ -12,6 +12,7 @@ mod router;
 mod server;
 mod settings;
 mod signing;
+mod snip;
 mod sse;
 mod tray;
 mod updater;

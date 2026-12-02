@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use crate::api::{Answer, Mode, Part, SolveError};
+use crate::api::{Answer, Part, SolveError, SolveOptions};
 use crate::config::Providers;
 use crate::{gemini, server};
 
@@ -18,10 +18,15 @@ pub fn http_client() -> reqwest::Result<reqwest::Client> {
 }
 
 /// Ask the configured providers, in order.
-pub async fn solve(http: &reqwest::Client, providers: &Providers, mode: Mode, parts: &[Part]) -> Result<Answer, SolveError> {
+pub async fn solve(
+    http: &reqwest::Client,
+    providers: &Providers,
+    options: &SolveOptions,
+    parts: &[Part],
+) -> Result<Answer, SolveError> {
     route(
-        providers.server.as_ref().map(|creds| server::solve(http, creds, mode, parts)),
-        providers.gemini.as_ref().map(|creds| gemini::solve(http, creds, mode, parts)),
+        providers.server.as_ref().map(|creds| server::solve(http, creds, options, parts)),
+        providers.gemini.as_ref().map(|creds| gemini::solve(http, creds, options, parts)),
     )
     .await
 }

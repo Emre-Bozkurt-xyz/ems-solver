@@ -6,7 +6,7 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::api::{Answer, Mode, Part, Provider, SolveError};
+use crate::api::{Answer, Part, Provider, SolveError, SolveOptions};
 use crate::{signing, sse};
 
 const STREAM_PATH: &str = "/v1/solve/stream";
@@ -89,6 +89,19 @@ async fn signed_post(
     })
 }
 
+/// Optional fields are left out at their defaults, so older servers still accept the request.
+fn request_body(options: &SolveOptions, parts: &[Part]) -> serde_json::Value {
+    let mut body = json!({ "mode": options.mode, "parts": parts });
+    let context = options.context.trim();
+    if !context.is_empty() {
+        body["context"] = json!(context);
+    }
+    if options.think_harder {
+        body["think"] = json!("hard");
+    }
+    body
+}
+
 /// Checks the URL and credentials without asking the model anything.
 pub async fn ping(http: &reqwest::Client, creds: &ServerCredentials) -> Result<String, SolveError> {
     let response = signed_post(http, creds, PING_PATH, b"{}".to_vec()).await.map_err(|e| {
@@ -113,10 +126,10 @@ pub async fn ping(http: &reqwest::Client, creds: &ServerCredentials) -> Result<S
 pub async fn solve(
     http: &reqwest::Client,
     creds: &ServerCredentials,
-    mode: Mode,
+    options: &SolveOptions,
     parts: &[Part],
 ) -> Result<Answer, SolveError> {
-    let body = serde_json::to_vec(&json!({ "mode": mode, "parts": parts })).expect("request serializes");
+    let body = serde_json::to_vec(&request_body(options, parts)).expect("request serializes");
     let response = signed_post(http, creds, STREAM_PATH, body).await?;
 
     let mut parser = sse::Parser::default();
@@ -152,6 +165,17 @@ pub async fn solve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::Mode;
+
+    #[test]
+    fn optional_fields_are_sent_only_when_set() {
+        let parts = [Part::Text { text: "q".into() }];
+        let plain = request_body(&SolveOptions { mode: Mode::Answer, context: "  ".into(), think_harder: false }, &parts);
+        assert_eq!(plain, json!({ "mode": "answer", "parts": [{ "type": "text", "text": "q" }] }));
+        let full = request_body(&SolveOptions { mode: Mode::Hint, context: " Finance ".into(), think_harder: true }, &parts);
+        assert_eq!(full["context"], "Finance");
+        assert_eq!(full["think"], "hard");
+    }
 
     #[test]
     fn endpoint_keeps_path_prefix() {

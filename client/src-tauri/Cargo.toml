@@ -29,7 +29,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["http2", "
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# macos-private-api: transparent windows on macOS (for the snipper overlay).
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
@@ -44,4 +45,8 @@ which = "8.0.6"
 tauri-build = { version = "2", features = [] }
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console"] }
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Console"] }
+xcap = { version = "0.9.11", default-features = false }
+
+[target."cfg(target_os = \"macos\")".dependencies]
+xcap = { version = "0.9.11", default-features = false }

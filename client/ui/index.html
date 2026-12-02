@@ -48,6 +48,12 @@
       border: 1px solid var(--input-line); border-radius: 8px; padding: 7px 10px; }
     input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     input.removing { text-decoration: line-through; opacity: .6; }
+    textarea { width: 100%; min-height: 76px; resize: vertical; font: inherit; color: var(--text); background: var(--input);
+      border: 1px solid var(--input-line); border-radius: 8px; padding: 7px 10px; }
+    textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .counter { color: var(--muted); font-size: 12px; text-align: right; margin-top: 2px; }
+    .counter.bad { color: var(--bad); }
+    .hint.indent { margin: 4px 0 0 140px; }
 
     button { font: inherit; border-radius: 8px; padding: 7px 12px; cursor: pointer;
       border: 1px solid var(--input-line); background: var(--card); color: var(--text); white-space: nowrap; }
@@ -111,6 +117,7 @@
     @media (max-width: 560px) {
       .field { grid-template-columns: 1fr; gap: 4px; }
       .cmd { flex-wrap: wrap; }
+      .hint.indent { margin-left: 0; }
     }
   </style>
 </head>
@@ -163,6 +170,13 @@
         <label><input type="radio" name="mode" value="hint">Hint</label>
         <label><input type="radio" name="mode" value="checkwork">Check my work</label>
       </div></div>
+    <label class="check"><input type="checkbox" id="think-harder">
+      <span>Think harder<small>Slower answers from a stronger model, for difficult problems. Also in the tray menu.</small></span></label>
+
+    <p class="hint" style="margin:16px 0 6px">Background for every question <span style="opacity:.8">(optional)</span></p>
+    <textarea id="context" spellcheck="true"
+      placeholder="For example: Finance course using McDonald's Derivatives Markets. &quot;Payoff&quot; means excluding premiums and interest."></textarea>
+    <div class="counter" id="context-counter"></div>
 
     <p class="hint" style="margin:16px 0 8px">When an answer arrives</p>
     <div class="choices" id="output">
@@ -186,6 +200,12 @@
   <div class="card" id="hotkeys-card">
     <div id="hotkeys-supported">
       <p class="hint">Click a box and press the new combination. <b>Esc</b> cancels, <b>Backspace</b> clears it.</p>
+      <div id="snip-row">
+        <div class="field"><label for="hk-snip">Snip and send</label>
+          <div class="control"><input type="text" class="hotkey" id="hk-snip" readonly></div></div>
+        <p class="hint indent">Drag a box around the question; it's sent when you let go.
+          Hold <b>Shift</b> while letting go to add it to the buffer instead. <b>Esc</b> cancels.</p>
+      </div>
       <div class="field"><label for="hk-add">Add to buffer</label>
         <div class="control"><input type="text" class="hotkey" id="hk-add" readonly></div></div>
       <div class="field"><label for="hk-send">Send</label>
@@ -352,6 +372,14 @@
     });
   }
 
+  function updateCounter() {
+    const used = $("context").value.length;
+    const max = view ? view.max_context_chars : 4000;
+    const counter = $("context-counter");
+    counter.textContent = used ? `${used} / ${max}` : "";
+    counter.classList.toggle("bad", used > max);
+  }
+
   // --- rendering ---
   function renderCaps(capabilities) {
     const marks = { available: "✓", limited: "!", unavailable: "✗" };
@@ -428,6 +456,12 @@
     $("autostart").disabled = v.autostart === null;
     $("autostart-note").textContent = v.autostart === null ? "Couldn't read this setting on this system." : "";
 
+    $("think-harder").checked = c.think_harder;
+    $("context").value = c.context;
+    $("context").maxLength = v.max_context_chars;
+    updateCounter();
+    $("hk-snip").value = c.hotkeys.snip;
+    $("snip-row").hidden = !v.snip_supported;
     $("hk-add").value = c.hotkeys.add;
     $("hk-send").value = c.hotkeys.send;
     $("hk-clear").value = c.hotkeys.clear;
@@ -466,7 +500,9 @@
         restore_clipboard: $("restore-clipboard").checked,
         notify_on_add: $("notify-on-add").checked,
         autostart: $("autostart").checked,
-        hotkeys: { add: $("hk-add").value, send: $("hk-send").value, clear: $("hk-clear").value },
+        hotkeys: { add: $("hk-add").value, send: $("hk-send").value, clear: $("hk-clear").value, snip: $("hk-snip").value },
+        context: $("context").value,
+        think_harder: $("think-harder").checked,
         client_secret: secretChange("client_secret", "client-secret"),
         gemini_key: secretChange("gemini_key", "gemini-key"),
       } });
@@ -503,6 +539,7 @@
       if (el.classList.contains("hotkey")) return;
       el.addEventListener(el.type === "text" || el.type === "url" ? "input" : "change", () => { syncRadios(); markDirty(); });
     });
+  $("context").addEventListener("input", () => { updateCounter(); markDirty(); });
   wireSecret("client_secret", "client-secret", "client-secret-remove");
   wireSecret("gemini_key", "gemini-key", "gemini-key-remove");
   document.querySelectorAll(".hotkey").forEach(wireHotkey);

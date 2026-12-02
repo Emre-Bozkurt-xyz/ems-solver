@@ -9,7 +9,7 @@ use crate::api::Mode;
 use crate::app::{self, Core, TrayState};
 use crate::cli::Action;
 use crate::config::{Config, OutputMode, Providers};
-use crate::updater;
+use crate::{snip, updater};
 
 const TRAY_ID: &str = "main";
 
@@ -22,6 +22,8 @@ struct Handles {
     add: MenuItem<Wry>,
     send: MenuItem<Wry>,
     clear: MenuItem<Wry>,
+    snip: MenuItem<Wry>,
+    think: CheckMenuItem<Wry>,
     modes: Vec<(Mode, CheckMenuItem<Wry>)>,
     outputs: Vec<(OutputMode, CheckMenuItem<Wry>)>,
 }
@@ -69,6 +71,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let add = MenuItem::with_id(app, "add", action_label(app, Action::Add, "Add clipboard to buffer"), true, None::<&str>)?;
     let send = MenuItem::with_id(app, "send", action_label(app, Action::Send, "Send"), true, None::<&str>)?;
     let clear = MenuItem::with_id(app, "clear", action_label(app, Action::Clear, "Clear buffer"), true, None::<&str>)?;
+    let snip = MenuItem::with_id(app, "snip", action_label(app, Action::Snip, "Snip and send"), snip::supported(), None::<&str>)?;
+    let think = CheckMenuItem::with_id(app, "think", "Think harder (slower)", true, config.think_harder, None::<&str>)?;
 
     let modes = Mode::ALL
         .into_iter()
@@ -91,11 +95,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
+            &snip,
             &add,
             &send,
             &clear,
             &PredefinedMenuItem::separator(app)?,
             &mode_menu,
+            &think,
             &output_menu,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "settings", "Settings and status…", true, None::<&str>)?,
@@ -113,7 +119,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .build(app)?;
 
-    app.manage(Handles { menu, update, update_shown: AtomicBool::new(false), status, add, send, clear, modes, outputs });
+    app.manage(Handles { menu, update, update_shown: AtomicBool::new(false), status, add, send, clear, snip, think, modes, outputs });
     refresh(app);
     Ok(())
 }
@@ -123,6 +129,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         "add" => app::dispatch(app, Action::Add),
         "send" => app::dispatch(app, Action::Send),
         "clear" => app::dispatch(app, Action::Clear),
+        "snip" => app::dispatch(app, Action::Snip),
         "settings" => app::dispatch(app, Action::Settings),
         "quit" => app::dispatch(app, Action::Quit),
         "update" => {
@@ -139,6 +146,8 @@ fn on_menu(app: &AppHandle, id: &str) {
                     config.mode = mode;
                 } else if let Some(output) = id.strip_prefix("output:").and_then(OutputMode::parse) {
                     config.output = output;
+                } else if id == "think" {
+                    config.think_harder = !config.think_harder;
                 }
                 let _ = config.save();
             }
@@ -171,6 +180,8 @@ pub fn refresh(app: &AppHandle) {
         let _ = handles.add.set_text(action_label(app, Action::Add, "Add clipboard to buffer"));
         let _ = handles.send.set_text(action_label(app, Action::Send, "Send"));
         let _ = handles.clear.set_text(action_label(app, Action::Clear, "Clear buffer"));
+        let _ = handles.snip.set_text(action_label(app, Action::Snip, "Snip and send"));
+        let _ = handles.think.set_checked(config.think_harder);
         for (mode, item) in &handles.modes {
             let _ = item.set_checked(*mode == config.mode);
         }

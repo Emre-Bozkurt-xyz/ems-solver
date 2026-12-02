@@ -14,7 +14,7 @@ use crate::cli::{self, Action, Command};
 use crate::config::{Config, Providers};
 use crate::output::{self, Delivery};
 use crate::platform::{self, Capability, Environment, Status};
-use crate::{capture, log, router, settings, tray, updater};
+use crate::{capture, log, router, settings, snip, tray, updater};
 
 pub struct Core {
     pub env: Mutex<Environment>,
@@ -108,7 +108,41 @@ pub fn dispatch(app: &AppHandle, action: Action) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { run_action(&app, action).await });
         }
+        Action::Snip => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = snip::start(&app).await {
+                    notify(&app, "Couldn't snip", e);
+                }
+            });
+        }
     }
+}
+
+/// A region the user selected with the snipper: send it with whatever is buffered,
+/// or (Shift held on release) add it to the buffer.
+pub async fn snipped(app: &AppHandle, part: Part, add_only: bool) {
+    let core = core(app);
+    let config = match Config::load() {
+        Ok(config) => config,
+        Err(e) => return notify(app, "Settings file problem", format!("{e:#}")),
+    };
+    let description = part.describe();
+    let summary = {
+        let mut buffer = core.buffer.lock().unwrap();
+        buffer.push(part);
+        api::summarize(&buffer)
+    };
+    log::line(format!("snipped {description}{}", if add_only { ", added to the buffer" } else { "" }));
+    if add_only {
+        *core.last_error.lock().unwrap() = None;
+        if config.notify_on_add {
+            notify(app, &format!("Added {description}"), format!("Buffer: {summary}"));
+        }
+    } else {
+        send(app, &core, &config).await;
+    }
+    tray::refresh(app);
 }
 
 async fn read_clipboard(core: &Arc<Core>) -> Result<Part> {
@@ -132,7 +166,7 @@ async fn run_action(app: &AppHandle, action: Action) {
                 notify(app, "Buffer cleared", "Nothing is waiting to be sent.");
             }
         }
-        Action::Settings | Action::Quit => {}
+        Action::Settings | Action::Quit | Action::Snip => {}
     }
     tray::refresh(app);
 }
@@ -181,8 +215,14 @@ async fn solve_and_deliver(app: &AppHandle, core: &Arc<Core>, config: &Config) -
     let buffered = core.buffer.lock().unwrap().clone();
     let parts = if buffered.is_empty() { vec![read_clipboard(core).await.map_err(|e| format!("{e:#}"))?] } else { buffered.clone() };
 
-    log::line(format!("sending {} in {} mode via {}", api::summarize(&parts), config.mode.as_str(), providers.describe()));
-    let answer = router::solve(&core.http, &providers, config.mode, &parts).await.map_err(|e| e.message)?;
+    log::line(format!(
+        "sending {} in {} mode{} via {}",
+        api::summarize(&parts),
+        config.mode.as_str(),
+        if config.think_harder { ", thinking harder," } else { "" },
+        providers.describe()
+    ));
+    let answer = router::solve(&core.http, &providers, &config.solve_options(), &parts).await.map_err(|e| e.message)?;
     log::line(format!("answer from {} ({}), {} chars", answer.provider, answer.model, answer.text.len()));
 
     // Only drop what was sent; anything added while waiting stays for next time.
@@ -246,8 +286,9 @@ pub fn register_hotkeys(app: &AppHandle, config: &Config) -> Capability {
         (Action::Add, "add", &config.hotkeys.add),
         (Action::Send, "send", &config.hotkeys.send),
         (Action::Clear, "clear", &config.hotkeys.clear),
+        (Action::Snip, "snip", &config.hotkeys.snip),
     ] {
-        if combo.trim().is_empty() {
+        if combo.trim().is_empty() || (action == Action::Snip && !snip::supported()) {
             continue;
         }
         match combo.parse::<Shortcut>() {
@@ -286,6 +327,7 @@ pub fn hotkey_label(app: &AppHandle, action: Action) -> Option<String> {
         Action::Add => config.hotkeys.add,
         Action::Send => config.hotkeys.send,
         Action::Clear => config.hotkeys.clear,
+        Action::Snip => config.hotkeys.snip,
         _ => return None,
     };
     registered.then_some(combo)
@@ -322,7 +364,8 @@ pub fn open_settings(app: &AppHandle) {
 }
 
 pub fn run(initial: Option<Action>) {
-    let env = platform::detect();
+    let mut env = platform::detect();
+    env.set(snip::capability());
     let shared = match Core::new(env) {
         Ok(core) => Arc::new(core),
         Err(e) => {
@@ -367,6 +410,8 @@ pub fn run(initial: Option<Action>) {
             settings::open_config_folder,
             settings::check_for_updates,
             settings::install_update,
+            snip::snip_finish,
+            snip::snip_cancel,
         ])
         .setup(move |app| {
             // A menu-bar app: no Dock icon, and it never takes over the menu bar.
@@ -375,6 +420,9 @@ pub fn run(initial: Option<Action>) {
             let handle = app.handle().clone();
             let config = Config::load().unwrap_or_default();
             register_hotkeys(&handle, &config);
+            if let Err(e) = snip::prepare(&handle) {
+                log::line(format!("snipping window failed to start: {e}"));
+            }
             tray::create(&handle)?;
             updater::start_background_checks(handle.clone());
             if !Providers::resolve(&config).is_configured() && initial.is_none() {

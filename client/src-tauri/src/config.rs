@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::api::Mode;
+use crate::api::{Mode, SolveOptions};
 use crate::gemini::{self, GeminiCredentials};
 use crate::server::ServerCredentials;
 
@@ -51,6 +51,8 @@ pub struct Hotkeys {
     pub add: String,
     pub send: String,
     pub clear: String,
+    /// Select a screen region and send it.
+    pub snip: String,
 }
 
 impl Default for Hotkeys {
@@ -60,6 +62,7 @@ impl Default for Hotkeys {
             add: "Ctrl+Alt+Shift+A".into(),
             send: "Ctrl+Alt+Shift+S".into(),
             clear: "Ctrl+Alt+Shift+X".into(),
+            snip: "Ctrl+Alt+Shift+D".into(),
         }
     }
 }
@@ -76,6 +79,10 @@ pub struct Config {
     pub restore_clipboard: bool,
     pub notify_on_add: bool,
     pub hotkeys: Hotkeys,
+    /// Background sent with every question (course, textbook, conventions).
+    pub context: String,
+    /// Ask for the stronger model / more thinking.
+    pub think_harder: bool,
 }
 
 impl Default for Config {
@@ -89,6 +96,8 @@ impl Default for Config {
             restore_clipboard: true,
             notify_on_add: true,
             hotkeys: Hotkeys::default(),
+            context: String::new(),
+            think_harder: false,
         }
     }
 }
@@ -101,7 +110,14 @@ fn config_path() -> PathBuf {
     config_dir().join("config.json")
 }
 
+/// The server rejects longer background text.
+pub const MAX_CONTEXT_CHARS: usize = 4000;
+
 impl Config {
+    pub fn solve_options(&self) -> SolveOptions {
+        SolveOptions { mode: self.mode, context: self.context.clone(), think_harder: self.think_harder }
+    }
+
     pub fn load() -> Result<Config> {
         let path = config_path();
         match fs::read_to_string(&path) {

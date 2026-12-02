@@ -10,7 +10,7 @@ use crate::config::{self, Config, Hotkeys, OutputMode, Providers, Secret};
 use crate::gemini::{self, GeminiCredentials};
 use crate::platform::{self, Capability};
 use crate::server::{self, ServerCredentials};
-use crate::{app, log, router, tray, updater};
+use crate::{app, log, router, snip, tray, updater};
 
 #[derive(Serialize)]
 pub struct SettingsView {
@@ -26,6 +26,8 @@ pub struct SettingsView {
     /// None when the start-at-login state can't be read.
     autostart: Option<bool>,
     hotkeys_supported: bool,
+    snip_supported: bool,
+    max_context_chars: usize,
     paste_available: bool,
     capabilities: Vec<Capability>,
     config_dir: String,
@@ -49,6 +51,8 @@ pub struct SettingsInput {
     restore_clipboard: bool,
     notify_on_add: bool,
     hotkeys: Hotkeys,
+    context: String,
+    think_harder: bool,
     autostart: bool,
     client_secret: SecretChange,
     gemini_key: SecretChange,
@@ -68,6 +72,7 @@ pub fn get_settings(app: AppHandle) -> SettingsView {
     let env = {
         let mut env = core.env.lock().unwrap();
         platform::refresh(&mut env);
+        env.set(snip::capability());
         env.clone()
     };
     SettingsView {
@@ -81,6 +86,8 @@ pub fn get_settings(app: AppHandle) -> SettingsView {
         secrets_in_keyring: config::keyring_status().is_ok(),
         autostart: app.autolaunch().is_enabled().ok(),
         hotkeys_supported: env.hotkeys_supported,
+        snip_supported: snip::supported(),
+        max_context_chars: config::MAX_CONTEXT_CHARS,
         paste_available: env.paste.is_some(),
         capabilities: env.capabilities,
         config_dir: config::config_dir().display().to_string(),
@@ -102,7 +109,7 @@ fn normalize_url(url: &str) -> Result<String, String> {
 
 fn validate_hotkeys(hotkeys: &Hotkeys) -> Result<(), String> {
     let mut seen: Vec<Shortcut> = Vec::new();
-    for (name, combo) in [("Add", &hotkeys.add), ("Send", &hotkeys.send), ("Clear", &hotkeys.clear)] {
+    for (name, combo) in [("Add", &hotkeys.add), ("Send", &hotkeys.send), ("Clear", &hotkeys.clear), ("Snip", &hotkeys.snip)] {
         if combo.trim().is_empty() {
             continue;
         }
@@ -134,6 +141,10 @@ fn apply_secret(secret: Secret, change: SecretChange, warnings: &mut Vec<String>
 pub fn save_settings(app: AppHandle, input: SettingsInput) -> Result<SaveReport, String> {
     let server_url = normalize_url(&input.server_url)?;
     validate_hotkeys(&input.hotkeys)?;
+    let context = input.context.trim().to_string();
+    if context.chars().count() > config::MAX_CONTEXT_CHARS {
+        return Err(format!("The background text can be at most {} characters", config::MAX_CONTEXT_CHARS));
+    }
 
     let mut warnings = Vec::new();
     apply_secret(Secret::ClientSecret, input.client_secret, &mut warnings)?;
@@ -151,6 +162,8 @@ pub fn save_settings(app: AppHandle, input: SettingsInput) -> Result<SaveReport,
         restore_clipboard: input.restore_clipboard,
         notify_on_add: input.notify_on_add,
         hotkeys: input.hotkeys,
+        context,
+        think_harder: input.think_harder,
     };
     config.save().map_err(|e| format!("{e:#}"))?;
 
@@ -246,9 +259,9 @@ mod tests {
 
     #[test]
     fn hotkeys_are_validated() {
-        let ok = Hotkeys { add: "Ctrl+Alt+Shift+A".into(), send: "Ctrl+Alt+Shift+S".into(), clear: String::new() };
+        let ok = Hotkeys { add: "Ctrl+Alt+Shift+A".into(), send: "Ctrl+Alt+Shift+S".into(), clear: String::new(), snip: "Ctrl+Alt+Shift+D".into() };
         assert!(validate_hotkeys(&ok).is_ok());
-        let dup = Hotkeys { add: "Ctrl+Shift+A".into(), send: "Shift+Ctrl+A".into(), clear: String::new() };
+        let dup = Hotkeys { add: "Ctrl+Shift+A".into(), send: "Shift+Ctrl+A".into(), clear: String::new(), snip: String::new() };
         assert!(validate_hotkeys(&dup).unwrap_err().contains("more than one"));
         let bad = Hotkeys { add: "Ctrl+Nope".into(), ..ok };
         assert!(validate_hotkeys(&bad).is_err());

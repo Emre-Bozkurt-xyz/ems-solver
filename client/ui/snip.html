@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ems-solver snip</title>
+  <style>
+    /* Nearly transparent instead of fully: windows can't be clicked where they are fully see-through. */
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: rgba(0, 0, 0, 0.006);
+      cursor: crosshair; user-select: none; -webkit-user-select: none; }
+    /* A thin black outline, with a faint light edge so it still shows on dark content. */
+    #box { position: fixed; display: none; pointer-events: none; border: 1px solid #000;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55); }
+  </style>
+</head>
+<body>
+<div id="box"></div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const box = document.getElementById("box");
+  let start = null;
+
+  function reset() {
+    start = null;
+    box.style.display = "none";
+  }
+
+  function rect(e) {
+    return {
+      x: Math.min(start.x, e.clientX), y: Math.min(start.y, e.clientY),
+      w: Math.abs(e.clientX - start.x), h: Math.abs(e.clientY - start.y),
+    };
+  }
+
+  function draw(r) {
+    // The outline sits just outside the selection, so it never covers what gets captured.
+    Object.assign(box.style, { left: `${r.x - 1}px`, top: `${r.y - 1}px`, width: `${r.w}px`, height: `${r.h}px`, display: "block" });
+  }
+
+  function cancel() {
+    reset();
+    invoke("snip_cancel").catch(() => {});
+  }
+
+  listen("snip:start", reset);
+
+  addEventListener("mousedown", (e) => {
+    if (e.button !== 0) { cancel(); return; }
+    start = { x: e.clientX, y: e.clientY };
+  });
+  addEventListener("mousemove", (e) => { if (start) draw(rect(e)); });
+  addEventListener("mouseup", (e) => {
+    if (!start || e.button !== 0) return;
+    const r = rect(e);
+    reset();
+    // A click without a drag cancels.
+    if (r.w < 4 || r.h < 4) { cancel(); return; }
+    invoke("snip_finish", { selection: {
+      x: r.x, y: r.y, width: r.w, height: r.h,
+      view_width: innerWidth, view_height: innerHeight,
+      add: e.shiftKey,
+    } }).catch(() => {});
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") cancel(); });
+  addEventListener("contextmenu", (e) => e.preventDefault());
+  // Losing focus (e.g. Alt+Tab) also cancels, so the overlay can't be left behind.
+  addEventListener("blur", () => { if (document.visibilityState === "visible") cancel(); });
+</script>
+</body>
+</html>
