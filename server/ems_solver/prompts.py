@@ -8,14 +8,14 @@ SYSTEM_PROMPT = (Path(__file__).with_name("system_prompt.md")).read_text(encodin
 # Keep each on one line: the client's tests check that its copies match these exactly.
 MODE_INSTRUCTIONS = {
     "solution": "",
-    "answer": "Answer-only mode: reply with only the final answer, wrapped in <answer></answer> tags, for example <answer>42</answer>. Only the text inside the tags is shown to the user. Inside the tags: no working, explanation, caveats, notes about how you interpreted the question, alternative answers, extra figures in parentheses or Markdown formatting. If the question is ambiguous, go with the most likely interpretation and give only that answer. For a calculation, give just the resulting value (with its unit or currency if it has one); for multiple choice, just the chosen option; for code, just the code. If the question has several parts, put each part's answer on its own line, labelled like (a) 42.",
+    "answer": "Answer-only mode: reply with only the final answer, wrapped in <answer></answer> tags, for example <answer>42</answer>. Only the text inside the tags is shown to the user. Inside the tags: no working, explanation, caveats, notes about how you interpreted the question, alternative answers, extra figures in parentheses or Markdown formatting. If the question is ambiguous, go with the most likely interpretation and give only that answer. For a calculation, give just the resulting value (with its unit or currency if it has one); for multiple choice, just the chosen option; for code, just the code. If the question has several parts, put each part's answer on its own line, labelled like (a) 42, and keep each line to just that part's final answer: no formulas, steps or reasons.",
     "hint": "Give only a hint or the next step unless a full solution is absolutely necessary.",
     "checkwork": "Treat the input as an attempted solution. Check it, point out mistakes briefly, and give the corrected result.",
 }
 
 # Repeated after the problem, which is what the model reads last (often a screenshot).
 MODE_REMINDERS = {
-    "answer": "Reply with the final answer only, inside <answer></answer> tags.",
+    "answer": "Reply with the final answer only, inside <answer></answer> tags: just the value, option or code, one line per part.",
 }
 
 # Introduces the user's own background notes; the client's copy must match.

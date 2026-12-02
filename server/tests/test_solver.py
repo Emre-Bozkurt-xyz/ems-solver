@@ -9,7 +9,7 @@ import pytest
 
 from conftest import make_settings
 from ems_solver.errors import ApiError
-from ems_solver.prompts import CONTEXT_INTRO, MODE_INSTRUCTIONS, SYSTEM_PROMPT, final_text, system_prompt
+from ems_solver.prompts import CONTEXT_INTRO, MODE_INSTRUCTIONS, MODE_REMINDERS, SYSTEM_PROMPT, final_text, system_prompt
 from ems_solver.solver import FALLBACK_BETA, ClaudeSolver, Completed, TextDelta
 
 
@@ -122,7 +122,7 @@ def test_answer_mode_overrides_system_prompt_and_reminds_after_the_problem():
     assert fake.kwargs["system"].startswith(SYSTEM_PROMPT + "\n\nAnswer-only mode:")
     content = fake.kwargs["messages"][0]["content"]
     assert content[1] == {"type": "text", "text": "2+2?"}
-    assert content[-1] == {"type": "text", "text": "Reply with the final answer only, inside <answer></answer> tags."}
+    assert content[-1] == {"type": "text", "text": MODE_REMINDERS["answer"]}
 
 
 
