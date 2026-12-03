@@ -181,14 +181,18 @@ normal requests; **Think harder** requests use `ANTHROPIC_HARD_MODEL` / `ANTHROP
 ### Releasing the app
 
 ```
-node client/scripts/version.mjs set 0.2.0
-git commit -am "Release 0.2.0" && git tag v0.2.0 && git push && git push --tags
+node client/scripts/version.mjs set 0.4.0
+git commit -am "Release 0.4.0" && git tag v0.4.0 && git push && git push --tags
 ```
 
 The Release workflow builds the Windows installer, the Linux `.deb`/`.AppImage` and a
-universal macOS `.dmg` (plus the `.app.tar.gz` the updater uses) into a **draft** release.
+universal macOS `.dmg` (plus the `.app.tar.gz` the updater uses). When all three builds
+succeed and `latest.json` lists every platform, it publishes the release as the latest
+one, and installed apps start offering the update. If a build fails, the release stays a
+draft; fix the problem and push a new tag (or re-run the failed jobs). Don't mark a
+release as a pre-release by hand: GitHub's "latest" link, which the updater reads, skips
+pre-releases.
+
 The Mac app is signed ad hoc (`signingIdentity: "-"`), not with a Developer ID, so it isn't
-notarized; see the macOS install note above. Check it, then publish it as the latest release; that is what installed
-apps update to. Don't mark it as a pre-release: GitHub's "latest" link, which the updater
-reads, skips pre-releases. Updates are signed: keep a backup of the updater signing key, because without
-it you can't ship updates to existing installs.
+notarized; see the macOS install note above. Updates are signed: keep a backup of the
+updater signing key, because without it you can't ship updates to existing installs.
